@@ -17,8 +17,9 @@ import type { GmailHeader, GmailMessage, GmailPart, GmailPartBody, MailboxProfil
  *   listMessages(q, pageToken?)               users.messages.list, maxResults=500
  *   getMessage(id)                            users.messages.get, format=full; null on 404
  *   getAttachment(messageId, attachmentId)    users.messages.attachments.get; null on 404
- *   listHistory(startHistoryId, pageToken?)   users.history.list, historyTypes=messageAdded,
- *                                             maxResults=500; null on 404 (position expired)
+ *   listHistory(startHistoryId, pageToken?)   users.history.list, historyTypes=messageAdded and
+ *                                             labelRemoved, maxResults=500; null on 404
+ *                                             (position expired)
  *
  * Every request goes through the pacer (quota, concurrency, retries) and has its own deadline.
  * Every failure is a MailSourceError with a stable code (sync/errors.ts); nothing Google writes
@@ -89,6 +90,8 @@ export interface MessageListPage {
 export interface HistoryPage {
   /** Messages added, with the labels the history record gave them (may be empty). */
   added: Array<{ id: string; labelIds: string[] }>;
+  /** Labels taken off messages (`removed`), with the message's labels the record gave (may be empty). */
+  labelsRemoved: Array<{ id: string; labelIds: string[]; removed: string[] }>;
   /** The mailbox's history id when this page was read. */
   historyId: string;
   nextPageToken: string | null;
@@ -118,7 +121,8 @@ export function createGmailClient(opts: GmailClientOptions): GmailClient {
   interface Call<T> {
     method: GmailMethod;
     path: string;
-    params?: Record<string, string | null | undefined>;
+    /** An array value repeats the parameter. */
+    params?: Record<string, string | string[] | null | undefined>;
     maxBytes: number;
     parse: (json: unknown) => T;
     /** What a 404 answers; without it a 404 throws not_found. */
@@ -128,7 +132,7 @@ export function createGmailClient(opts: GmailClientOptions): GmailClient {
   async function call<T>(c: Call<T>): Promise<T> {
     // Spaces as %20, not URLSearchParams' "+": the search query is passed exactly as written.
     const query = Object.entries(c.params ?? {})
-      .filter((entry): entry is [string, string] => entry[1] != null)
+      .flatMap(([name, value]) => (value == null ? [] : [value].flat().map((v) => [name, v])))
       .map(([name, value]) => `${encodeURIComponent(name)}=${encodeURIComponent(value)}`)
       .join("&");
     const url = `${GMAIL_API_BASE}/${c.path}${query ? `?${query}` : ""}`;
@@ -268,27 +272,32 @@ export function createGmailClient(opts: GmailClientOptions): GmailClient {
       return call<HistoryPage | null>({
         method: "users.history.list",
         path: "history",
-        params: { startHistoryId, historyTypes: "messageAdded", maxResults: String(PAGE_SIZE), pageToken },
+        params: { startHistoryId, historyTypes: ["messageAdded", "labelRemoved"], maxResults: String(PAGE_SIZE), pageToken },
         maxBytes: MAX_LIST_BODY_BYTES,
         onNotFound: () => null,
         parse: (json) => {
           const p = parseWith(historySchema, json);
           const added: HistoryPage["added"] = [];
+          const labelsRemoved: HistoryPage["labelsRemoved"] = [];
           for (const record of p.history ?? []) {
             for (const entry of record.messagesAdded ?? []) {
-              const message = entry.message;
-              if (!isGmailId(message.id)) continue;
-              const labelIds = Array.isArray(message.labelIds)
-                ? message.labelIds.filter((l): l is string => typeof l === "string").slice(0, MAX_LABELS)
-                : [];
-              added.push({ id: message.id, labelIds });
+              if (isGmailId(entry.message.id)) added.push({ id: entry.message.id, labelIds: labelList(entry.message.labelIds) });
+            }
+            for (const entry of record.labelsRemoved ?? []) {
+              if (!isGmailId(entry.message.id)) continue;
+              labelsRemoved.push({ id: entry.message.id, labelIds: labelList(entry.message.labelIds), removed: labelList(entry.labelIds) });
             }
           }
-          return { added, historyId: p.historyId, nextPageToken: p.nextPageToken || null };
+          return { added, labelsRemoved, historyId: p.historyId, nextPageToken: p.nextPageToken || null };
         },
       });
     },
   };
+}
+
+/** The strings of a label list from Gmail, capped; [] when it is not a list. */
+function labelList(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((l): l is string => typeof l === "string").slice(0, MAX_LABELS) : [];
 }
 
 /** A malformed id is a bug in the caller, never sent (".." would walk up the URL path). */
@@ -353,6 +362,9 @@ const historySchema = z.object({
     .array(
       z.object({
         messagesAdded: z.array(z.object({ message: z.object({ id: z.string(), labelIds: z.unknown().optional() }) })).optional(),
+        labelsRemoved: z
+          .array(z.object({ message: z.object({ id: z.string(), labelIds: z.unknown().optional() }), labelIds: z.unknown().optional() }))
+          .optional(),
       }),
     )
     .optional(),

@@ -16,13 +16,15 @@ import type { MailSource } from "./types";
  *
  * - listMessageIds(after): messages.list with q=FIRST_SCAN_QUERY (after: in epoch seconds, as a
  *   date would be read as midnight Pacific time), 500 a page, every page, ids deduplicated.
- * - listAddedSince(start): history.list with historyTypes=messageAdded, 500 a page, every page,
- *   no labelId filter (a user's own filters can skip the inbox), ids deduplicated. Answers the
+ * - listAddedSince(start): history.list with historyTypes=messageAdded,labelRemoved, 500 a page,
+ *   every page, no labelId filter (a user's own filters can skip the inbox), ids deduplicated. Answers the
  *   last page's historyId. A 404, or a start id that is not a history id, is history_expired.
  *   Messages whose history record already carries SENT, DRAFT, CHAT, SPAM or TRASH are left out,
  *   as the first scan's query leaves them out: each would cost a 60-unit messages.get only to be
  *   skipped (every saved draft is a new message). The engine still checks the labels of every
- *   message it fetches.
+ *   message it fetches. A message whose SPAM label was removed ("Not spam") counts as added, and
+ *   is answered in unspammedIds too, unless its record carries one of the other labels above;
+ *   any other label removed (read, archived) is ignored, so it costs no fetch.
  * - getMessage / getAttachment: null when Gmail answers 404.
  *
  * Every failure is a MailSourceError. Errors from `getRefreshToken` itself (the database, the
@@ -88,6 +90,7 @@ export function gmailSourceOver(client: GmailClient): MailSource {
         throw inboxError("history_expired");
       }
       const ids = new Set<string>();
+      const unspammed = new Set<string>();
       let historyId = "";
       await eachPage(async (pageToken) => {
         const page = await client.listHistory(startHistoryId, pageToken);
@@ -95,10 +98,15 @@ export function gmailSourceOver(client: GmailClient): MailSource {
         for (const added of page.added) {
           if (!added.labelIds.some((label) => SKIPPED_LABELS.has(label))) ids.add(added.id);
         }
+        for (const change of page.labelsRemoved) {
+          if (!change.removed.includes("SPAM") || change.labelIds.some((label) => SKIPPED_LABELS.has(label))) continue;
+          ids.add(change.id);
+          unspammed.add(change.id);
+        }
         historyId = page.historyId;
         return page.nextPageToken;
       });
-      return { messageIds: [...ids], historyId };
+      return { messageIds: [...ids], historyId, unspammedIds: [...unspammed] };
     },
 
     getMessage: (id) => client.getMessage(id),

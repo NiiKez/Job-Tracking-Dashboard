@@ -130,6 +130,8 @@ export interface FakeGmail {
   count(endpoint: GmailEndpoint, id?: string): number;
   /** New mail: each message gets the next history id, as Gmail records a messageAdded. */
   deliver(...messages: MailboxMessage[]): void;
+  /** Takes a label off a message ("Not spam", read, archived), as Gmail records a labelRemoved. */
+  removeLabel(id: string, label: string): void;
   /** Removes a message (messages.get answers 404 from now on). */
   remove(id: string): void;
   /** The mailbox's current history id. */
@@ -153,7 +155,8 @@ export interface FakeGmail {
 export function fakeGmail(opts: { emailAddress?: string; pageSize?: number; firstHistoryId?: number } = {}): FakeGmail {
   const pageSize = opts.pageSize ?? 500;
   const messages = new Map<string, MailboxMessage>();
-  const history: Array<{ id: number; message: MailboxMessage }> = [];
+  // Labels as the record gave them, when it was recorded; `removed` marks a labelRemoved record.
+  const history: Array<{ id: number; message: MailboxMessage; labelIds: string[]; removed?: string }> = [];
   let historyId = opts.firstHistoryId ?? 5000;
   let expiredBefore = 0;
   let tokens = 0;
@@ -185,14 +188,18 @@ export function fakeGmail(opts: { emailAddress?: string; pageSize?: number; firs
   function listHistory(url: URL): Response {
     const start = Number(url.searchParams.get("startHistoryId"));
     if (!(start >= expiredBefore)) return gmailNotFound();
-    const records = history.filter((h) => h.id > start);
+    const types = url.searchParams.getAll("historyTypes");
+    const records = history.filter((h) => h.id > start && types.includes(h.removed ? "labelRemoved" : "messageAdded"));
     const { items, next } = page(records, url.searchParams.get("pageToken"));
     return json({
-      history: items.map((h) => ({
-        id: String(h.id),
-        messages: [{ id: h.message.id, threadId: h.message.threadId }],
-        messagesAdded: [{ message: { id: h.message.id, threadId: h.message.threadId, labelIds: h.message.labelIds ?? [] } }],
-      })),
+      history: items.map((h) => {
+        const message = { id: h.message.id, threadId: h.message.threadId, labelIds: h.labelIds };
+        return {
+          id: String(h.id),
+          messages: [{ id: h.message.id, threadId: h.message.threadId }],
+          ...(h.removed ? { labelsRemoved: [{ message, labelIds: [h.removed] }] } : { messagesAdded: [{ message }] }),
+        };
+      }),
       historyId: String(historyId),
       nextPageToken: next,
     });
@@ -236,8 +243,14 @@ export function fakeGmail(opts: { emailAddress?: string; pageSize?: number; firs
       for (const message of list) {
         historyId += 1 + Math.floor(Math.random() * 3); // history ids grow, with gaps
         messages.set(message.id, message);
-        history.push({ id: historyId, message });
+        history.push({ id: historyId, message, labelIds: [...(message.labelIds ?? [])] });
       }
+    },
+    removeLabel(id, label) {
+      const message = messages.get(id)!;
+      message.labelIds = (message.labelIds ?? []).filter((l) => l !== label);
+      historyId += 1;
+      history.push({ id: historyId, message, labelIds: [...message.labelIds], removed: label });
     },
     remove(id) {
       messages.delete(id);

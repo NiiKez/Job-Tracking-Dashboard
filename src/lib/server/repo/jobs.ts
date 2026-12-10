@@ -89,8 +89,8 @@ export async function lockUserJobs(tx: Tx, userId: string): Promise<void> {
 
 /**
  * The job a new one would duplicate: same normalized link first, then same company and title
- * (only when the company has a key). The oldest wins when several match. Call it under
- * lockUserJobs() when the answer decides an insert.
+ * (only when the company has a key, and one side has no link). The oldest wins when several
+ * match. Call it under lockUserJobs() when the answer decides an insert.
  */
 export async function findDuplicateJobRow(
   db: Db,
@@ -109,6 +109,7 @@ export async function findDuplicateJobRow(
   const [row] = await db<JobRow[]>`
     SELECT ${columns(db)} FROM jobs
     WHERE user_id = ${userId} AND company_slug = ${keys.companySlug} AND title_norm = ${keys.titleNorm}
+      AND (url_norm IS NULL OR ${keys.urlNorm ?? null}::text IS NULL)
     ORDER BY created_at, id
     LIMIT 1
     ${lock}`;

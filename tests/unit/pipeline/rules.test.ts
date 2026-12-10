@@ -417,8 +417,34 @@ describe('an "applied" phrase in the subject with "interview" only in the body',
   });
 
   it("leaves a later stage than interview in the body alone", () => {
-    const m = { ...fixture("en-confirm-mentions-interview").mail, body: "Unfortunately the role has been filled." };
+    const m = { ...fixture("en-confirm-mentions-interview").mail, body: "We are not moving forward with your application." };
     expect(classify(m)).toMatchObject({ status: "rejected", reviewReason: null });
+  });
+
+  it('sends a bare "unfortunately" next to a subject confirmation to review', () => {
+    const m = { ...fixture("en-confirm-mentions-interview").mail, body: "Unfortunately the role has been filled." };
+    expect(classify(m)).toMatchObject({ status: "rejected", reviewReason: "conflicting_keywords" });
+  });
+});
+
+describe('an "applied" phrase with a rejection that rests on weak words alone', () => {
+  // A plain confirmation that says, politely, it will not answer everyone. Known gap: one that
+  // says "we will invite you to a first interview" still moves the job to Interview.
+  const acme: Job = { ...FIXTURE_JOBS[0], id: "job_acme", company: "Acme", title: "Web Developer", status: "applied", statusLocked: false };
+  const polite = mail({
+    fromName: "Acme Careers",
+    fromAddress: "careers@acme.example",
+    subject: "Your application at Acme",
+    body: "Dear Robin, thank you for applying for the Web Developer position. Unfortunately, due to the high volume of applications we cannot reply to everyone individually.",
+  });
+
+  it("goes to review instead of moving the job, and starts no job", () => {
+    expect(classify(polite, { jobs: [...FIXTURE_JOBS, acme] })).toMatchObject({
+      outcome: "review",
+      status: "rejected",
+      reviewReason: "conflicting_keywords",
+    });
+    expect(classify(polite).effect.kind).toBe("review");
   });
 });
 

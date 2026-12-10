@@ -30,6 +30,9 @@ const STAGE_RANK: Record<Exclude<KeywordHit["status"], "applied">, number> = {
   offer: 3,
 };
 
+/** Words a confirmation uses politely too ("unfortunately, we cannot reply to everyone"). */
+const WEAK_PHRASES = new Set(["unfortunately", "leider"]);
+
 export interface StatusDecision {
   /** The status the keywords point to; null when there is none. */
   status: KeywordHit["status"] | null;
@@ -43,7 +46,9 @@ export interface StatusDecision {
  * distinct phrases, and the earliest of those on a tie: a rejection that says "leider … absage"
  * and, politely, "kennenlernen" suggests "rejected". One exception: an "applied" phrase in the
  * subject with "interview" only in the body is a confirmation that mentions the next steps, so
- * it goes to review suggesting "applied".
+ * it goes to review suggesting "applied". And with an "applied" phrase, a later stage that rests on
+ * weak words alone (WEAK_PHRASES) goes to review suggesting that stage: a confirmation's
+ * "unfortunately, we cannot reply to everyone individually" is no rejection.
  */
 export function decideStatus(hits: readonly KeywordHit[], subjectHits: readonly KeywordHit[]): StatusDecision {
   const statuses = [...new Set(hits.map((h) => h.status))];
@@ -59,6 +64,10 @@ export function decideStatus(hits: readonly KeywordHit[], subjectHits: readonly 
     const subject = new Set(subjectHits.map((h) => h.status));
     if (stages[0] === "interview" && subject.has("applied") && !subject.has("interview")) {
       return { status: "applied", reason: "conflicting_keywords" };
+    }
+    const strong = hits.some((h) => h.status === stages[0] && !WEAK_PHRASES.has(normalize(h.phrase)));
+    if (statuses.includes("applied") && !strong) {
+      return { status: stages[0], reason: "conflicting_keywords" };
     }
     return { status: stages[0], reason: null };
   }

@@ -47,6 +47,16 @@ describe("link heuristics on odd links", () => {
   });
 });
 
+describe("company from a company's own link", () => {
+  it.each([
+    ["https://careers.acme.co.uk/jobs/backend-engineer", "Acme"],
+    ["https://acme.com.au/jobs/backend-engineer", "Acme"],
+    ["https://acme.com/jobs/backend-engineer", "Acme"],
+  ])("%s gives %s", (link, company) => {
+    expect(parseUrl(link).company).toBe(company);
+  });
+});
+
 describe("caps on pasted text", () => {
   it("cuts every field to the job input limits", () => {
     const text = [

@@ -103,7 +103,10 @@ export function parseUrl(raw: string): Partial<ParseResult> {
     // Job boards: company is not in the URL.
   } else {
     const labels = host.split(".");
-    const name = labels.length > 2 ? labels[labels.length - 2] : labels[0];
+    let i = labels.length > 2 ? labels.length - 2 : 0;
+    // Second-level suffixes like acme.co.uk, acme.com.au: take the label before.
+    if (i >= 1 && /^(co|com|org|net|ac|gov|edu|ne|or)$/.test(labels[i])) i--;
+    const name = labels[i];
     out.company = fromSlug(name);
   }
   if (jobSlug) out.title = fromSlug(jobSlug);

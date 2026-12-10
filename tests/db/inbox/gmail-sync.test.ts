@@ -242,6 +242,42 @@ describeDb("Gmail sync, end to end", () => {
     expect(gmail.count("token")).toBe(1);
   });
 
+  it("mail taken out of spam is read again; a message marked read is not fetched", async () => {
+    const { userId } = await gmailUser();
+    gmail.deliver(...(await demoMail()));
+    await check(userId);
+    const at = new Date(NOW.getTime() - 2 * HOUR);
+    const invite = gmailMessage({
+      from: "Driftwood Audio Careers <careers@driftwoodaudio.example>",
+      subject: "Interview invitation",
+      body: "Thanks for applying. We would like to invite you to an interview for the role next week.",
+      at,
+    });
+    gmail.deliver(invite);
+    invite.labelIds = ["SPAM"]; // a filter moved it to spam after the history recorded it in the inbox
+
+    const spam = await check(userId);
+    expect(spam).toMatchObject({ mode: "incremental", skipped: 1, stored: [], complete: true });
+    expect((await ledger(userId)).get(invite.id)?.result).toBe("skipped");
+
+    // "Not spam": Gmail records only a labelRemoved.
+    gmail.removeLabel(invite.id, "SPAM");
+    const rescued = await check(userId);
+    expect(rescued).toMatchObject({ mode: "incremental", complete: true });
+    expect(rescued.stored.map((e) => e.subject)).toEqual(["Interview invitation"]);
+    expect((await ledger(userId)).get(invite.id)?.result).toBe("stored");
+    expect(gmail.count("messages.get", invite.id)).toBe(2);
+
+    // Reading it (UNREAD removed) fetches nothing.
+    gmail.removeLabel(invite.id, "UNREAD");
+    const before = gmail.requests.length;
+    const after = await snapshot(userId);
+    expect(await check(userId)).toMatchObject({ mode: "incremental", scanned: 0, stored: [], complete: true });
+    expect(gmail.requests.slice(before).map((r) => r.endpoint)).toEqual(["history.list"]);
+    expect(await snapshot(userId)).toEqual(after);
+    expect((await connectionRow(userId)).history_id).toBe(gmail.historyId());
+  });
+
   it("an expired position scans again from a day before the last sync, without duplicates", async () => {
     const { userId } = await gmailUser();
     gmail.deliver(...(await demoMail()));

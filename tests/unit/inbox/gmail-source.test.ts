@@ -71,10 +71,10 @@ describe("listAddedSince", () => {
       },
     };
     const fetch = fakeFetch((url) => json(pages[url.searchParams.get("pageToken") ?? "first"]));
-    await expect(source(fetch).listAddedSince("500")).resolves.toEqual({ messageIds: ["m1", "m2", "m3"], historyId: "512" });
+    await expect(source(fetch).listAddedSince("500")).resolves.toEqual({ messageIds: ["m1", "m2", "m3"], historyId: "512", unspammedIds: [] });
     for (const call of fetch.calls) {
       expect(call.url.searchParams.get("startHistoryId")).toBe("500");
-      expect(call.url.searchParams.get("historyTypes")).toBe("messageAdded");
+      expect(call.url.searchParams.getAll("historyTypes")).toEqual(["messageAdded", "labelRemoved"]);
       expect(call.url.searchParams.has("labelId")).toBe(false);
     }
   });
@@ -100,12 +100,39 @@ describe("listAddedSince", () => {
         historyId: "602",
       }),
     );
-    await expect(source(fetch).listAddedSince("600")).resolves.toEqual({ messageIds: ["keep", "filtered"], historyId: "602" });
+    await expect(source(fetch).listAddedSince("600")).resolves.toEqual({ messageIds: ["keep", "filtered"], historyId: "602", unspammedIds: [] });
+  });
+
+  it("mail taken out of spam counts as added; other labels removed (read, archived) cost no fetch", async () => {
+    const removed = (id: string, labelIds: string[], removedIds: string[]) => ({ message: { id, threadId: id, labelIds }, labelIds: removedIds });
+    const fetch = fakeFetch(() =>
+      json({
+        history: [
+          { id: "651", messagesAdded: [added("both", ["SPAM"])] },
+          {
+            id: "652",
+            labelsRemoved: [
+              removed("both", ["INBOX"], ["SPAM"]),
+              removed("rescued", ["INBOX", "UNREAD"], ["SPAM"]),
+              removed("read", ["INBOX"], ["UNREAD"]),
+              removed("archived", ["UNREAD"], ["INBOX"]),
+              removed("binned", ["TRASH"], ["SPAM"]),
+            ],
+          },
+        ],
+        historyId: "653",
+      }),
+    );
+    await expect(source(fetch).listAddedSince("650")).resolves.toEqual({
+      messageIds: ["both", "rescued"],
+      historyId: "653",
+      unspammedIds: ["both", "rescued"],
+    });
   });
 
   it("no changes: no ids, the current history id", async () => {
     const fetch = fakeFetch(() => json({ historyId: "700" }));
-    await expect(source(fetch).listAddedSince("700")).resolves.toEqual({ messageIds: [], historyId: "700" });
+    await expect(source(fetch).listAddedSince("700")).resolves.toEqual({ messageIds: [], historyId: "700", unspammedIds: [] });
   });
 
   it("a 404 is history_expired", async () => {

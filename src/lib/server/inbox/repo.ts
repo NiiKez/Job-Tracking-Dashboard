@@ -60,6 +60,8 @@ import { ConflictError } from "@/lib/server/errors";
  *   finishMessage(tx, userId, id, result)  the claimed row's result: ignored, stored or skipped
  *   markSkipped(db, userId, id, date)      claim and finish "skipped" in one statement (no
  *                                          transaction needed: nothing else is written)
+ *   forgetSkipped(db, userId, ids)         deletes the "skipped" rows among `ids` (mail taken out
+ *                                          of spam: it is read again); any other row stays
  *   recordFailedAttempt(db, userId, id, date)
  *                                          after the message's transaction rolled back: attempts
  *                                          + 1, result "retry", or "failed" at MAX_ATTEMPTS. A
@@ -392,6 +394,14 @@ export async function markSkipped(db: Db, userId: string, messageId: string, int
       seen_at = now(),
       internal_date = coalesce(EXCLUDED.internal_date, s.internal_date)
     WHERE s.result = 'retry'`;
+}
+
+/** See the contract at the top of this file. */
+export async function forgetSkipped(db: Db, userId: string, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  await db`
+    DELETE FROM inbox_seen_messages
+    WHERE user_id = ${userId} AND gmail_message_id = ANY(${ids}::text[]) AND result = 'skipped'`;
 }
 
 /**

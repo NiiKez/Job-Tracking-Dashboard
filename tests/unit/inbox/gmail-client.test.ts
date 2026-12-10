@@ -157,7 +157,7 @@ describe("requests", () => {
     expect(pacer.methods[0]).toBe("users.messages.attachments.get");
   });
 
-  it("listHistory: messageAdded only, no label filter; added ids with their labels; null on 404", async () => {
+  it("listHistory: messageAdded and labelRemoved, no label filter; ids with their labels; null on 404", async () => {
     const fetch = fakeFetch((url) =>
       url.searchParams.get("startHistoryId") === "1"
         ? googleError(404, "notFound")
@@ -166,6 +166,14 @@ describe("requests", () => {
               { id: "101", messages: [{ id: "a1", threadId: "a1" }], messagesAdded: [{ message: { id: "a1", threadId: "a1", labelIds: ["INBOX"] } }] },
               { id: "102", messagesAdded: [{ message: { id: "a2", threadId: "a2" } }, { message: { id: "bad id", threadId: "x" } }] },
               { id: "103" },
+              {
+                id: "104",
+                labelsRemoved: [
+                  { message: { id: "a3", threadId: "a3", labelIds: ["INBOX"] }, labelIds: ["SPAM"] },
+                  { message: { id: "a4", threadId: "a4" }, labelIds: "UNREAD" },
+                  { message: { id: "bad id", threadId: "x" }, labelIds: ["SPAM"] },
+                ],
+              },
             ],
             nextPageToken: "next",
             historyId: "110",
@@ -177,13 +185,17 @@ describe("requests", () => {
         { id: "a1", labelIds: ["INBOX"] },
         { id: "a2", labelIds: [] },
       ],
+      labelsRemoved: [
+        { id: "a3", labelIds: ["INBOX"], removed: ["SPAM"] },
+        { id: "a4", labelIds: [], removed: [] },
+      ],
       historyId: "110",
       nextPageToken: "next",
     });
     const q = fetch.calls[0].url.searchParams;
     expect(fetch.calls[0].url.pathname).toBe("/gmail/v1/users/me/history");
     expect(q.get("startHistoryId")).toBe("100");
-    expect(q.get("historyTypes")).toBe("messageAdded");
+    expect(q.getAll("historyTypes")).toEqual(["messageAdded", "labelRemoved"]);
     expect(q.get("maxResults")).toBe("500");
     expect(q.get("pageToken")).toBe("tok");
     expect(q.has("labelId")).toBe(false);

@@ -10,6 +10,7 @@ import {
   deleteSeenBefore,
   finishBackfill,
   finishedMessageIds,
+  forgetSkipped,
   getSyncState,
   LEDGER_DAYS,
   recordSyncFailure,
@@ -78,6 +79,7 @@ import type { PacerOptions } from "./pace";
  *     when every listed message was ingested or skipped for good.
  *   - Otherwise: listAddedSince(position). The position moves to the returned history id only
  *     when every message of the run was ingested or skipped for good ("failed" counts: given up).
+ *     Mail taken out of spam (unspammedIds) loses a "skipped" ledger row first, so it is read again.
  *   - Expired position (history_expired, Gmail's 404): the first-scan procedure again, with the
  *     window starting a day before the last successful sync, at most INBOX_BACKFILL_DAYS back
  *     (rescanAfter). The new position is stored first; the ledger skips what was done before.
@@ -512,7 +514,7 @@ async function scanWindow(db: Db, run: RunContext, after: Date): Promise<boolean
 
 /** Mail added since the position (or a re-scan when it expired). True when the position moved on. */
 async function incremental(db: Db, run: RunContext, state: SyncStateRow, position: string): Promise<boolean> {
-  let added: { messageIds: string[]; historyId: string };
+  let added: Awaited<ReturnType<MailSource["listAddedSince"]>>;
   try {
     added = await run.source.listAddedSince(position);
   } catch (err) {
@@ -525,6 +527,8 @@ async function incremental(db: Db, run: RunContext, state: SyncStateRow, positio
   }
   const historyId = historyIdOf(added.historyId);
   const listed = uniqueIds(added.messageIds);
+  // Mail taken out of spam was skipped as spam when a run fetched it there: read it again.
+  await forgetSkipped(db, run.userId, uniqueIds(added.unspammedIds ?? []));
   const finished = await finishedMessageIds(db, run.userId, listed);
   const pending = await processIds(
     run,

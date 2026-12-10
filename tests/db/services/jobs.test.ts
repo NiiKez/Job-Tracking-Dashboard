@@ -107,6 +107,32 @@ describeDb("jobs service", () => {
     expect(await countRows("jobs")).toBe(1);
   });
 
+  it("keeps two postings with the same company and title but different links apart", async () => {
+    const user = await createUser();
+    const first = await makeJob(user, {
+      company: "Acme",
+      title: "Software Engineer",
+      location: "Berlin",
+      url: "https://acme.com/jobs/1",
+    });
+    const again = await upsertJob(user, {
+      title: "Software Engineer",
+      company: "Acme",
+      location: "Munich",
+      url: "https://acme.com/jobs/2",
+      description: "",
+      status: "saved",
+      captureMethod: "paste",
+    });
+    expect(again.duplicate).toBe(false);
+    expect(again.job.id).not.toBe(first.id);
+    expect(await countRows("jobs")).toBe(2);
+    expect(await getJob(getDb(), user, first.id)).toMatchObject({
+      url: "https://acme.com/jobs/1",
+      location: "Berlin",
+    });
+  });
+
   it("does not dedupe on company and title when the company has no key", async () => {
     const user = await createUser();
     await makeJob(user, { company: "GmbH", title: "Engineer" });

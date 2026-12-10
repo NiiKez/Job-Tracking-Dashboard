@@ -27,9 +27,11 @@ export interface MailSource {
   /**
    * Incremental sync: the ids of messages added since `startHistoryId` (all pages, no
    * duplicates) and the history id to continue from next time. Throws MailSourceError with kind
-   * "history_expired" when the start id is too old (Gmail answers 404).
+   * "history_expired" when the start id is too old (Gmail answers 404). `unspammedIds`: those
+   * of `messageIds` listed because they were taken out of spam ("Not spam"), so a ledger row
+   * that skipped them as spam must not hold them back.
    */
-  listAddedSince(startHistoryId: string): Promise<{ messageIds: string[]; historyId: string }>;
+  listAddedSince(startHistoryId: string): Promise<{ messageIds: string[]; historyId: string; unspammedIds?: string[] }>;
 
   /** One message, format=full, or null when it no longer exists. */
   getMessage(id: string): Promise<GmailMessage | null>;

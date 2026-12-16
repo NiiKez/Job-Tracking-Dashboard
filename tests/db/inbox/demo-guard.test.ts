@@ -176,6 +176,7 @@ describeDb("demo mode and a Gmail connection", () => {
         },
         // The sweep and the clean-up run with any mail source; left out to compare the data.
         sweepable: async () => [],
+        sweep: async () => 0,
         cleanLedger: async () => 0,
         stopAllSyncs: vi.fn(),
         log: (line) => void lines.push(line),

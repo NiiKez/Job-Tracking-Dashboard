@@ -44,7 +44,7 @@ function quietProcess(): SignalHost {
 }
 
 /**
- * A scheduler with the real queries, engine and sweep. `sync` runs runInboxCheck at the seed's
+ * A scheduler with the real queries, engine and sweep. `sync` and `sweep` run at the seed's
  * NOW (the fixture mail lands on the same days whenever the test runs), with `source` if given.
  * stopAllSyncs is a spy: the real one stops the engine for the rest of the test process.
  */
@@ -60,7 +60,14 @@ function start(
   const result = startInboxScheduler({
     env: opts.env ?? getEnv(),
     signals: quietProcess(),
-    deps: { sync, stopAllSyncs: vi.fn(), log: (line) => void lines.push(line), ...opts.deps },
+    deps: {
+      sync,
+      // At NOW like the sync: on the real clock the fixture mail ages past noResponseDays.
+      sweep: async (userId) => (await sweepNoResponse(userId, { now: NOW })).length,
+      stopAllSyncs: vi.fn(),
+      log: (line) => void lines.push(line),
+      ...opts.deps,
+    },
   });
   expect(result).toBe(opts.expect ?? "started");
   return lines;
@@ -74,10 +81,10 @@ async function connection(userId: string, set: { status?: string; nextSyncAt?: D
     WHERE user_id = ${userId}`;
 }
 
-/** An applied job whose last activity is 40 days old: the sweep marks it. */
+/** An applied job whose last activity is 40 days before NOW: the sweep marks it. */
 async function quietJob(userId: string, company = "Quiet Corp"): Promise<string> {
   const job = await makeJob(userId, { company, title: "Engineer", status: "applied" });
-  await testSql()`UPDATE jobs SET last_activity_at = now() - interval '40 days' WHERE id = ${job.id}`;
+  await testSql()`UPDATE jobs SET last_activity_at = ${NOW}::timestamptz - interval '40 days' WHERE id = ${job.id}`;
   return job.id;
 }
 

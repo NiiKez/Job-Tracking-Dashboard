@@ -53,6 +53,8 @@ test("the job page changes the priority, and Undo puts the old one back", async 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("option", { name: "High" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
+  // Wait for each step: a second key sent before the focus moved was dropped in CI.
+  await expect(page.getByRole("option", { name: "Medium" })).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(page.getByRole("option", { name: "Low" })).toBeFocused();
   await page.keyboard.press("Enter");

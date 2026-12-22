@@ -23,8 +23,8 @@
 //   - Port: --port (default 3897), never 3800 (the owner's development server).
 //   - Prints no connection string; the server logs go to --out (default: a new temporary folder).
 //   Values in <dir>/.env.local are overridden by the ones set here (INBOX_TOKEN_KEY and the
-//   previous key too, so a real key there is never used; ALLOW_PARTIAL_SETUP is off, so the
-//   start is as strict as the deploy's).
+//   previous key too, so a real key there is never used; PULSAR_LOGS_URL and its key, so no log
+//   is sent; ALLOW_PARTIAL_SETUP is off, so the start is as strict as the deploy's).
 //
 // What it does, with one invented user whose demo inbox (14 fixture messages) is due:
 //   1. Server 1. The script holds the user's jobs lock (lockUserJobs), so the scheduler's first
@@ -166,6 +166,8 @@ function startServer(n: number, opts: Options, databaseUrl: string, email: strin
     INBOX_TOKEN_KEY: TOKEN_KEY,
     INBOX_TOKEN_KEY_PREVIOUS: "",
     ALLOW_PARTIAL_SETUP: "off",
+    PULSAR_LOGS_URL: "",
+    PULSAR_LOGS_KEY: "",
     APP_URL: origin,
     GOOGLE_CLIENT_ID: "scheduler-check-client",
     GOOGLE_CLIENT_SECRET: "scheduler-check-secret",

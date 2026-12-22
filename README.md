@@ -127,8 +127,9 @@ DEMO_MODE=on
 - The database's name must end in `_demo`, `_dev` or `_test`. Give the demo a database of its
   own: every visitor writes to it.
 - It refuses to start if `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAILS`,
-  `INBOX_TOKEN_KEY`, `INBOX_TOKEN_KEY_PREVIOUS`, `ALLOW_PARTIAL_SETUP` or `DEMO_URL` is set. The
-  real app needs some of these to start, so it cannot start as a demo by accident.
+  `INBOX_TOKEN_KEY`, `INBOX_TOKEN_KEY_PREVIOUS`, `ALLOW_PARTIAL_SETUP`, `DEMO_URL`,
+  `PULSAR_LOGS_URL` or `PULSAR_LOGS_KEY` is set. The real app needs some of these to start, so it
+  cannot start as a demo by accident.
 - `MAIL_SOURCE` is `fixture` and `INBOX_SCHEDULER` is `off`; the other values are refused.
 - `APP_URL` is needed in development too. In production it must be https, except an http origin
   on `127.0.0.1`, `localhost` or `[::1]` (a local test run of the production build).
@@ -207,7 +208,16 @@ needs only `DATABASE_URL` and `APP_URL` ([Public demo](#public-demo)).
 | `ALLOW_PARTIAL_SETUP` | `on` or `off`. Production only: `on` lets the app start without sign-in (locked) or without `INBOX_TOKEN_KEY` (no Gmail). It never allows `MAIL_SOURCE=fixture`. | `off`: production needs them all |
 | `DEMO_MODE` | `on` or `off`. `on` runs this copy as the public demo ([Public demo](#public-demo)). | `off` |
 | `DEMO_URL` | Real app only. The public demo's origin, for example `https://demo.example.com`: https, or http on `127.0.0.1`, `localhost` or `[::1]`, and never the app's own origin. The sign-in page links to it. | No link to a demo |
+| `PULSAR_LOGS_URL` | Optional, real app only. The log endpoint with its path, for example `http://127.0.0.1:3001/api/ingest/logs`: https, or http on `127.0.0.1`, `localhost` or `[::1]` ([Sending logs](#sending-logs)). | No logs are sent |
+| `PULSAR_LOGS_KEY` | Optional, real app only. The key that endpoint expects. | No logs are sent |
 | `TEST_DATABASE_URL` | Database for the tests. Development and CI only. | Database tests are skipped |
 
 There is no session secret: sessions are random tokens, stored hashed in the database. There are no
 `NEXT_PUBLIC_*` variables.
+
+### Sending logs
+
+The server can send a copy of its console to Pulsar, an optional log endpoint. It sends the lines at
+info and above; an error is sent as its type, message and stack. Routine lines (a job link that
+could not be read, a bot's request to a Server Action) are sent as info. Nothing is sent unless both
+`PULSAR_LOGS_URL` and `PULSAR_LOGS_KEY` are set, and the console itself stays as it is.

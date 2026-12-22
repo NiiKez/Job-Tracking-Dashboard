@@ -239,6 +239,8 @@ describe("starting the scheduler", () => {
       vi.stubEnv("INBOX_SCHEDULER", "");
       vi.stubEnv("INBOX_TOKEN_KEY", "");
       vi.stubEnv("INBOX_TOKEN_KEY_PREVIOUS", "");
+      vi.stubEnv("PULSAR_LOGS_URL", "");
+      vi.stubEnv("PULSAR_LOGS_KEY", "");
       vi.stubEnv("NEXT_PHASE", "");
       resetEnvForTests();
     });
@@ -326,6 +328,31 @@ describe("starting the scheduler", () => {
       expect(isSchedulerRunning()).toBe(true);
       expect(vi.getTimerCount()).toBe(1);
       expect(console.info).toHaveBeenLastCalledWith(DEMO_STARTED);
+    });
+
+    it("starts Pulsar's logs first, and starts without them when they fail, logging the error's name only", async () => {
+      vi.stubEnv("NEXT_RUNTIME", "nodejs");
+      vi.stubEnv("PULSAR_LOGS_URL", "http://127.0.0.1:3001/api/ingest/logs");
+      vi.stubEnv("PULSAR_LOGS_KEY", "pulsar-key-not-real");
+      resetEnvForTests();
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      const startPulsarLogs = vi.fn(() => {
+        expect(isSchedulerRunning()).toBe(false);
+        throw new TypeError("pulsar-key-not-real");
+      });
+      vi.doMock("@/lib/server/pulsar-logs", () => ({ startPulsarLogs }));
+      try {
+        const { register } = await import("@/instrumentation");
+        await register();
+      } finally {
+        vi.doUnmock("@/lib/server/pulsar-logs");
+      }
+      expect(startPulsarLogs).toHaveBeenCalledExactlyOnceWith({
+        url: "http://127.0.0.1:3001/api/ingest/logs",
+        key: "pulsar-key-not-real",
+      });
+      expect(error.mock.calls).toEqual([["pulsar: log sending not started (TypeError)"]]);
+      expect(isSchedulerRunning()).toBe(true);
     });
 
     it("does not start it during the build or on the edge runtime", async () => {

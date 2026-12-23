@@ -27,17 +27,21 @@ import { z } from "zod";
  *   off. It starts with DATABASE_URL and APP_URL alone. Its rules hold in every NODE_ENV, so the
  *   real app cannot become a demo by accident:
  *   - parseEnv(): GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, ALLOWED_EMAILS, INBOX_TOKEN_KEY,
- *     INBOX_TOKEN_KEY_PREVIOUS, ALLOW_PARTIAL_SETUP and DEMO_URL must not be set at all (any
- *     present value, even ALLOW_PARTIAL_SETUP=off): the real app cannot start without some of
- *     them. The database name in DATABASE_URL must end in _demo, _dev or _test. MAIL_SOURCE
- *     defaults to fixture and gmail is an error; INBOX_SCHEDULER defaults to off and on is an
- *     error (off stops the timed syncs only; the scheduler's clean-ups still run).
+ *     INBOX_TOKEN_KEY_PREVIOUS, ALLOW_PARTIAL_SETUP, DEMO_URL, PULSAR_LOGS_URL and
+ *     PULSAR_LOGS_KEY must not be set at all (any present value, even ALLOW_PARTIAL_SETUP=off):
+ *     the real app cannot start without some of them. The database name in DATABASE_URL must end
+ *     in _demo, _dev or _test. MAIL_SOURCE defaults to fixture and gmail is an error;
+ *     INBOX_SCHEDULER defaults to off and on is an error (off stops the timed syncs only; the
+ *     scheduler's clean-ups still run).
  *   - checkEnv(): APP_URL must be set, because cookies and the Origin check are built from it. In
  *     production it must be https (the session cookie's __Host- prefix), except an http origin
  *     on the loopback, as for fixture mail: CI and local smoke runs of a production build. The
  *     production rules for sign-in, INBOX_TOKEN_KEY and fixture mail do not apply.
  * - DEMO_URL is for the real app: the demo's origin, which its sign-in page links to. https, or
  *   http on the loopback; never APP_URL's own origin.
+ * - PULSAR_LOGS_URL and PULSAR_LOGS_KEY are optional, in production too: with both, a copy of the
+ *   server's console goes to Pulsar, the owner's monitoring app (src/lib/server/pulsar-logs/).
+ *   With one of them it is off, and checkEnv() logs which is missing.
  * - A value that is present but malformed is an error. checkEnv() turns it into a failed start,
  *   so a bad deploy rolls back. Messages name the variable and the rule, never the value.
  *
@@ -93,6 +97,8 @@ export interface Env {
    * the real app's sign-in page links to. Always null in demo mode.
    */
   demoUrl: string | null;
+  /** Where the console's copy goes, and its key; null unless both PULSAR_LOGS_* are set. */
+  pulsarLogs: { url: string; key: string } | null;
 }
 
 /** Who may sign in, and how: see signInMode(). */
@@ -144,6 +150,9 @@ const PROBLEMS = {
   DEMO_MODE: 'must be "on" or "off"',
   DEMO_URL:
     "must be an https origin such as https://example.com, without a path, query, fragment or credentials (http only on 127.0.0.1, localhost or [::1])",
+  PULSAR_LOGS_URL:
+    "must be an https URL with a path, such as https://example.com/api/ingest/logs, without credentials (http only on 127.0.0.1, localhost or [::1])",
+  PULSAR_LOGS_KEY: "must be a single value without spaces",
 } as const;
 
 type Name = keyof typeof PROBLEMS;
@@ -162,6 +171,8 @@ const NOT_IN_DEMO = [
   "INBOX_TOKEN_KEY_PREVIOUS",
   "ALLOW_PARTIAL_SETUP",
   "DEMO_URL",
+  "PULSAR_LOGS_URL",
+  "PULSAR_LOGS_KEY",
 ] as const satisfies readonly Name[];
 
 // The demo's rules between variables, in fixed wordings too.
@@ -207,15 +218,27 @@ function isOrigin(value: string): boolean {
 /** Hosts of an origin that only this machine reaches (URL.hostname spelling). */
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
-/** An http origin on this machine's loopback, any port: no browser elsewhere can reach it. */
-function isLoopbackHttp(origin: string): boolean {
-  const url = new URL(origin);
+/** An http URL on this machine's loopback, any port: no browser elsewhere can reach it. */
+function isLoopbackHttp(value: string): boolean {
+  const url = new URL(value);
   return url.protocol === "http:" && LOOPBACK_HOSTS.has(url.hostname);
 }
 
 /** DEMO_URL: an origin as APP_URL, https or else http on the loopback. */
 function isDemoOrigin(value: string): boolean {
   return isOrigin(value) && (new URL(value).protocol === "https:" || isLoopbackHttp(value));
+}
+
+/** PULSAR_LOGS_URL: an endpoint, https or else http on the loopback, since the key travels with it. */
+function isLogsUrl(value: string): boolean {
+  if (!URL.canParse(value)) return false;
+  const url = new URL(value);
+  return (
+    (url.protocol === "https:" || isLoopbackHttp(value)) &&
+    url.pathname !== "/" &&
+    url.username === "" &&
+    url.password === ""
+  );
 }
 
 /**
@@ -304,6 +327,8 @@ const schema = z.object({
       .refine(isDemoOrigin)
       .transform((s) => new URL(s).origin),
   ),
+  PULSAR_LOGS_URL: optional(z.string().refine(isLogsUrl)),
+  PULSAR_LOGS_KEY: optional(token),
 });
 
 /**
@@ -371,6 +396,7 @@ export function parseEnv(source: Record<string, string | undefined>): Env {
     allowPartialSetup: v.ALLOW_PARTIAL_SETUP === "on",
     demoMode: demo,
     demoUrl: v.DEMO_URL ?? null,
+    pulsarLogs: v.PULSAR_LOGS_URL && v.PULSAR_LOGS_KEY ? { url: v.PULSAR_LOGS_URL, key: v.PULSAR_LOGS_KEY } : null,
   });
 }
 
@@ -473,6 +499,9 @@ export function checkEnv(
   if (!env.inboxTokenKey) log("env: Gmail is not set up (missing: INBOX_TOKEN_KEY)");
   if (env.mailSource === "fixture") log("env: MAIL_SOURCE is fixture, the inbox reads fixture mail instead of Gmail");
   if (!env.inboxSchedulerEnabled) log("env: INBOX_SCHEDULER is off, the inbox is checked only on request");
+  // Env holds the pair or nothing, so a half set-up is read from the environment itself.
+  const missingForLogs = ["PULSAR_LOGS_URL", "PULSAR_LOGS_KEY"].filter((name) => !present(process.env[name]));
+  if (missingForLogs.length === 1) log(`env: logs are not sent to Pulsar (missing: ${missingForLogs[0]})`);
 }
 
 /**

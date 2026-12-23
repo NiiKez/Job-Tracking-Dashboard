@@ -22,6 +22,10 @@ const SIGN_IN = {
   GOOGLE_CLIENT_SECRET: "GOCSPX-not-a-real-secret",
   ALLOWED_EMAILS: "owner@example.com",
 };
+const PULSAR = {
+  PULSAR_LOGS_URL: "http://127.0.0.1:3001/api/ingest/logs",
+  PULSAR_LOGS_KEY: "pulsar-key-not-real",
+};
 
 /** The EnvError parseEnv throws for this environment. */
 function errorFor(source: Record<string, string>): EnvError {
@@ -51,6 +55,7 @@ describe("parseEnv", () => {
       allowPartialSetup: false,
       demoMode: false,
       demoUrl: null,
+      pulsarLogs: null,
     });
     expect(signInConfig(env)).toBeNull();
     expect(signInMode(env)).toBe("locked");
@@ -77,6 +82,8 @@ describe("parseEnv", () => {
       ALLOW_PARTIAL_SETUP: " ",
       DEMO_MODE: " ",
       DEMO_URL: "",
+      PULSAR_LOGS_URL: "",
+      PULSAR_LOGS_KEY: " ",
     });
     expect(env).toMatchObject({
       appOrigin: null,
@@ -87,6 +94,7 @@ describe("parseEnv", () => {
       allowPartialSetup: false,
       demoMode: false,
       demoUrl: null,
+      pulsarLogs: null,
     });
   });
 
@@ -199,6 +207,14 @@ describe("parseEnv", () => {
     ["DEMO_URL", "https://user:pw-1234@demo.example.com"],
     ["DEMO_URL", "ftp://demo.example.com"],
     ["DEMO_URL", "demo.example.com"],
+    // PULSAR_LOGS_URL: an endpoint, and https unless it is http on the loopback.
+    ["PULSAR_LOGS_URL", "http://logs.example.com/api/ingest/logs"],
+    ["PULSAR_LOGS_URL", "http://127.0.0.1.example.com/api/ingest/logs"],
+    ["PULSAR_LOGS_URL", "https://user:pw-1234@logs.example.com/api/ingest/logs"],
+    ["PULSAR_LOGS_URL", "https://logs.example.com"],
+    ["PULSAR_LOGS_URL", "ftp://logs.example.com/api/ingest/logs"],
+    ["PULSAR_LOGS_URL", "logs.example.com/api/ingest/logs"],
+    ["PULSAR_LOGS_KEY", "pw-1234 with-space"],
   ];
 
   it.each([
@@ -270,6 +286,7 @@ describe("parseEnv in demo mode (DEMO_MODE=on)", () => {
       allowPartialSetup: false,
       demoMode: true,
       demoUrl: null,
+      pulsarLogs: null,
     });
     expect(signInMode(env)).toBe("demo");
     expect(signInConfig(env)).toBeNull();
@@ -290,6 +307,8 @@ describe("parseEnv in demo mode (DEMO_MODE=on)", () => {
       INBOX_TOKEN_KEY_PREVIOUS: "",
       ALLOW_PARTIAL_SETUP: " ",
       DEMO_URL: "",
+      PULSAR_LOGS_URL: "",
+      PULSAR_LOGS_KEY: "",
     });
     expect(env).toMatchObject({ demoMode: true, mailSource: "fixture", inboxSchedulerEnabled: false });
   });
@@ -308,6 +327,8 @@ describe("parseEnv in demo mode (DEMO_MODE=on)", () => {
     ["ALLOW_PARTIAL_SETUP", "on"],
     ["ALLOW_PARTIAL_SETUP", "off"],
     ["DEMO_URL", "https://demo-link.example.com"],
+    ["PULSAR_LOGS_URL", PULSAR.PULSAR_LOGS_URL],
+    ["PULSAR_LOGS_KEY", PULSAR.PULSAR_LOGS_KEY],
   ];
 
   it.each(realAppValues)("refuses %s beside DEMO_MODE=on (value %#), without quoting it", (name, value) => {
@@ -323,6 +344,8 @@ describe("parseEnv in demo mode (DEMO_MODE=on)", () => {
       ["INBOX_TOKEN_KEY", "abc123"],
       ["ALLOW_PARTIAL_SETUP", "yes"],
       ["DEMO_URL", "http://demo-link.example.com/path"],
+      ["PULSAR_LOGS_URL", "http://logs.example.com/path"],
+      ["PULSAR_LOGS_KEY", "two words"],
     ]) {
       const err = errorFor({ ...DEMO, [name]: value });
       expect(err.variables).toEqual([name]);
@@ -486,6 +509,23 @@ describe("parseEnv: DEMO_URL", () => {
   });
 });
 
+describe("parseEnv: PULSAR_LOGS_URL and PULSAR_LOGS_KEY", () => {
+  it("reads the pair: https, or http on the loopback, the path kept", () => {
+    for (const url of [
+      PULSAR.PULSAR_LOGS_URL,
+      "http://localhost:3001/api/ingest/logs",
+      "http://[::1]:3001/api/ingest/logs",
+      "https://logs.example.com/api/ingest/logs",
+    ]) {
+      expect(parseEnv({ ...PULSAR, PULSAR_LOGS_URL: ` ${url} ` }).pulsarLogs).toEqual({ url, key: PULSAR.PULSAR_LOGS_KEY });
+    }
+  });
+
+  it.each(Object.keys(PULSAR))("is off when %s is missing", (name) => {
+    expect(parseEnv({ ...PULSAR, [name]: "" }).pulsarLogs).toBeNull();
+  });
+});
+
 describe("getEnv and checkEnv", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
@@ -508,6 +548,8 @@ describe("getEnv and checkEnv", () => {
       "ALLOW_PARTIAL_SETUP",
       "DEMO_MODE",
       "DEMO_URL",
+      "PULSAR_LOGS_URL",
+      "PULSAR_LOGS_KEY",
     ]) {
       vi.stubEnv(name, values[name] ?? "");
     }
@@ -555,6 +597,20 @@ describe("getEnv and checkEnv", () => {
     stubEnv({ DATABASE_URL, ...SIGN_IN, INBOX_TOKEN_KEY: KEY });
     const log = vi.fn();
     checkEnv(log);
+    expect(log).not.toHaveBeenCalled();
+  });
+
+  it.each(["production", "development"])("logs a half set-up of Pulsar's logs by name, and nothing with both (%s)", (nodeEnv) => {
+    for (const name of Object.keys(PULSAR)) {
+      stubEnv({ ...COMPLETE, ...PULSAR, [name]: " " });
+      const lines: string[] = [];
+      checkEnv((line) => lines.push(line), nodeEnv);
+      expect(lines).toEqual([`env: logs are not sent to Pulsar (missing: ${name})`]);
+      expect(getEnv().pulsarLogs).toBeNull();
+    }
+    stubEnv({ ...COMPLETE, ...PULSAR });
+    const log = vi.fn();
+    checkEnv(log, nodeEnv);
     expect(log).not.toHaveBeenCalled();
   });
 

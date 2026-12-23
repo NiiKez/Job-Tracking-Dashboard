@@ -8,7 +8,11 @@
  * production, or with that opt-out, a missing value only switches its feature off, and
  * checkEnv() logs which.
  *
- * Then it starts the inbox scheduler (src/lib/server/inbox/sync/scheduler.ts): a 60-second timer,
+ * Then, with PULSAR_LOGS_URL and PULSAR_LOGS_KEY set, it starts sending a copy of the console to
+ * Pulsar, the owner's monitoring app (src/lib/server/pulsar-logs/). This comes before the
+ * scheduler, whose start line is then sent too. If it fails, the app starts all the same.
+ *
+ * Last it starts the inbox scheduler (src/lib/server/inbox/sync/scheduler.ts): a 60-second timer,
  * started without waiting for any work, since the server takes no requests before register()
  * returns, and only once per process. Its no-response sweep and 90-day ledger clean-up run in
  * every configuration; its timed Gmail syncs only with INBOX_SCHEDULER on and Gmail set up (or
@@ -23,7 +27,7 @@ export async function register() {
     // build, but its documentation does not promise that.
     if (process.env.NEXT_PHASE === "phase-production-build") return;
 
-    const { checkEnv } = await import("@/lib/server/env");
+    const { checkEnv, getEnv } = await import("@/lib/server/env");
     try {
       checkEnv();
     } catch (err) {
@@ -31,6 +35,14 @@ export async function register() {
       // answering every request with an error. The message names variables, never values.
       console.error(err instanceof Error ? err.message : "Invalid environment");
       process.exit(1);
+    }
+
+    try {
+      const { startPulsarLogs } = await import("@/lib/server/pulsar-logs");
+      startPulsarLogs(getEnv().pulsarLogs);
+    } catch (err) {
+      // The app works without it: the console still has every line.
+      console.error(`pulsar: log sending not started (${err instanceof Error ? err.name : "unknown"})`);
     }
 
     try {

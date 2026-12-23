@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   // Dev only: keep the Next.js indicator off the sidebar's "Sync now" button.
   devIndicators: { position: "bottom-right" },
   partialPrefetching: true,
+  // The app uses no next/image. This turns off /_next/image, which needs no sign-in and logs an
+  // error with the address it was given: anyone could put text into the log and its alerts.
+  images: { unoptimized: true },
   turbopack: {
     rules: {
       "*.css": {

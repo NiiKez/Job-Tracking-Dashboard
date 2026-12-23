@@ -17,7 +17,15 @@ vi.mock("next/server", async (importOriginal) => ({
 const DEMO_ORIGIN = "https://demo.example.com";
 
 // Values the demo refuses beside DEMO_MODE=on, blanked so a developer's shell cannot leak them in.
-const NOT_IN_DEMO = ["INBOX_TOKEN_KEY", "INBOX_TOKEN_KEY_PREVIOUS", "ALLOW_PARTIAL_SETUP", "MAIL_SOURCE", "INBOX_SCHEDULER"];
+const NOT_IN_DEMO = [
+  "INBOX_TOKEN_KEY",
+  "INBOX_TOKEN_KEY_PREVIOUS",
+  "ALLOW_PARTIAL_SETUP",
+  "PULSAR_LOGS_URL",
+  "PULSAR_LOGS_KEY",
+  "MAIL_SOURCE",
+  "INBOX_SCHEDULER",
+];
 
 /** Sets DEMO_URL and DEMO_MODE ("" = missing) on top of the sign-in variables already stubbed. */
 function demoEnv(values: { DEMO_URL?: string; DEMO_MODE?: string }) {

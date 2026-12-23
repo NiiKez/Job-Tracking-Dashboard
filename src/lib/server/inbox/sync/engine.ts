@@ -461,9 +461,13 @@ async function noteRunFailure(
   err: unknown,
 ) {
   const code = isMailSourceError(err) ? err.code : "internal";
-  console.warn(`inbox: sync ${mode} ended (${errorCode(err)}) after ${tally.scanned} messages`);
+  const line = `inbox: sync ${mode} ended (${errorCode(err)}) after ${tally.scanned} messages`;
   // A stop (abortSync, shutdown, Disconnect, a lost lease) is not a failure of the mailbox.
-  if (code === "stopped") return;
+  if (code === "stopped") {
+    console.info(line);
+    return;
+  }
+  console.warn(line);
   try {
     if (isMailSourceError(err, "needs_reconnect")) {
       // Only the token this run started with: a Reconnect meanwhile stored a new one (or a
